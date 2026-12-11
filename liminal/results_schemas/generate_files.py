@@ -165,7 +165,7 @@ class {schema_name}(BaseResultsModel):
 
     if num_files_written > 0:
         with open(write_path / "__init__.py", "w") as file:
-            file.write("\n".join(init_file_imports))
+            file.write("\n".join(sorted(init_file_imports)))
         print(
             f"[green]Generated {write_path / '__init__.py'} with {len(results_schemas)} entity schema imports. {num_files_written} results schema files written."
         )

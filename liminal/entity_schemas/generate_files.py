@@ -221,7 +221,7 @@ class {classname}(BaseModel, {get_entity_mixin(schema_properties.entity_type)}):
             init_content = (
                 "\n".join(
                     f"from .{filename[:-3]} import {classname}"
-                    for filename, classname in names
+                    for filename, classname in sorted(names)
                 )
                 + "\n"
             )
@@ -233,7 +233,7 @@ class {classname}(BaseModel, {get_entity_mixin(schema_properties.entity_type)}):
             file.write(
                 "\n".join(
                     f"from .{subdir} import * # noqa"
-                    for subdir in subdirectory_map.keys()
+                    for subdir in sorted(subdirectory_map)
                 )
                 + "\n"
             )

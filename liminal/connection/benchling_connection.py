@@ -2,7 +2,7 @@ import keyword
 import re
 import warnings
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 
 class TenantConfigFlags(BaseModel):
@@ -47,6 +47,12 @@ class BenchlingConnection(BaseModel):
         Whether your Benchling tenant has access to fieldsets.
     config_flags: TenantConfigFlags = TenantConfigFlags()
         Set of config flags that are configured on the tenant level. These can be updated on Benchling's end by contacting their support team.
+    rate_limit_burst: int = 50
+        How many requests Liminal may send at once before pacing itself, per tenant.
+    rate_limit_requests_per_second: float = 8.0
+        The steady request rate Liminal paces itself to once the burst is used, per tenant.
+        Liminal sends at most rate_limit_burst + 30 * rate_limit_requests_per_second requests in any 30 seconds. Benchling allows
+        300 requests per 30 seconds per app, and the defaults allow 290. Lower them if other clients share the app's budget.
     """
 
     tenant_name: str
@@ -60,6 +66,8 @@ class BenchlingConnection(BaseModel):
     playwright_data_dir: str | None = None
     fieldsets: bool = False
     config_flags: TenantConfigFlags = TenantConfigFlags()
+    rate_limit_burst: int = Field(default=50, gt=0)
+    rate_limit_requests_per_second: float = Field(default=8.0, gt=0)
 
     @model_validator(mode="before")
     @classmethod
