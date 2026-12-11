@@ -5,6 +5,7 @@ from rich import print
 
 from liminal.base.base_dropdown import BaseDropdown
 from liminal.connection import BenchlingService
+from liminal.base.codegen import deterministic_repr, render_imports
 from liminal.dropdowns.utils import get_benchling_dropdown_name_to_classname_map
 from liminal.entity_schemas.api import list_entity_schemas
 from liminal.enums import BenchlingFieldType
@@ -83,7 +84,7 @@ def generate_all_results_schema_files(
                 if k == "dropdown_link":
                     column_props_string += f"""dropdown={v},"""
                 else:
-                    column_props_string += f"""{k}={v.__repr__()},"""
+                    column_props_string += f"""{k}={deterministic_repr(v)},"""
             column_string = f"""{TAB}{col_name}: SqlColumn = Column({column_props_string.rstrip(',')})"""
             column_strings.append(column_string)
             if col.required and col.type:
@@ -139,7 +140,7 @@ def generate_all_results_schema_files(
                     + f".validate({col_name})"
                 )
 
-        import_string = "\n".join(list(set(import_strings)))
+        import_string = render_imports(import_strings)
         columns_string = "\n".join(column_strings)
         relationship_string = "\n".join(relationship_strings)
         init_string = (
