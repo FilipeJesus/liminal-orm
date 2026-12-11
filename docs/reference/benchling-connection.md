@@ -43,6 +43,14 @@ connection = BenchlingConnection(
 
     Whether your Benchling tenant has access to fieldsets.
 
+- **rate_limit_burst: int = 50**
+
+    How many requests Liminal may send at once before pacing itself, per tenant.
+
+- **rate_limit_requests_per_second: float = 8.0**
+
+    The steady request rate Liminal paces itself to once the burst is used, per tenant. Liminal sends at most `rate_limit_burst + 30 * rate_limit_requests_per_second` requests in any 30 seconds. Benchling allows 300 requests per 30 seconds per app, and the defaults allow 290. Lower them if other clients share the app's budget. If Benchling still answers with a 429, Liminal pauses every request to that tenant for as long as the response's `Retry-After` (or `x-rate-limit-reset`) header asks, or 5 seconds if it gives neither, then retries.
+
 - **config_flags: TenantConfigFlags = TenantConfigFlags()**
 
     Set of config flags that are configured on the tenant level, that defines specific features of the tenant. These can be updated on Benchling's end by contacting their support team.

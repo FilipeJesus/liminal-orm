@@ -28,10 +28,10 @@ MAX_PAGE_SIZE = 100
 # Larger bursts of parallel requests get rate limited by Benchling and stall on retry backoff.
 MAX_CONCURRENT_REQUESTS = 8
 
-# Benchling's v3 list endpoints are TIER_4_LIMIT. They allow 50 requests a minute per user that refills at ~0.8 requests/second,
-RATE_LIMIT_BURST = 50
-RATE_LIMIT_REQUESTS_PER_SECOND = 0.8
+# The request budget (burst and rate) is set per tenant on BenchlingConnection.
 MAX_RATE_LIMITED_ATTEMPTS = 10
+# How long to pause every request to a tenant after a 429 that doesn't say when to retry.
+DEFAULT_RATE_LIMITED_PAUSE_SECONDS = 5.0
 
 # 429s are handled by the rate limiter, so the SDK only retries transient server errors.
 _RETRY_SERVER_ERRORS_ONLY = RetryStrategy(
@@ -162,11 +162,12 @@ class RateLimiter:
         if wait:
             time.sleep(wait)
 
-    def on_rate_limited(self) -> None:
-        """Benchling's budget is lower than ours (e.g. other clients are using it), so drop any saved-up burst."""
+    def on_rate_limited(self, pause_seconds: float) -> None:
+        """Benchling's budget is lower than ours (e.g. other clients are using it): drop any saved-up burst
+        and hold every caller back for pause_seconds, so the next requests don't fail straight away too."""
         with self._lock:
             self._refill()
-            self._tokens = min(self._tokens, 0)
+            self._tokens = min(self._tokens, -pause_seconds * self.requests_per_second)
 
 
 _rate_limiters: dict[str, RateLimiter] = {}
@@ -178,14 +179,29 @@ def get_rate_limiter(benchling_service: BenchlingService) -> RateLimiter:
     with _rate_limiters_lock:
         tenant = benchling_service.benchling_tenant
         if tenant not in _rate_limiters:
+            connection = benchling_service.connection
             _rate_limiters[tenant] = RateLimiter(
-                RATE_LIMIT_REQUESTS_PER_SECOND, RATE_LIMIT_BURST
+                connection.rate_limit_requests_per_second,
+                connection.rate_limit_burst,
             )
         return _rate_limiters[tenant]
 
 
+def get_rate_limited_pause_seconds(error: BenchlingError) -> float:
+    """How long a 429 asks us to wait: Retry-After, else Benchling's x-rate-limit-reset, else a default."""
+    headers = {k.lower(): v for k, v in (error.headers or {}).items()}
+    for header in ("retry-after", "x-rate-limit-reset"):
+        try:
+            seconds = float(headers[header])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if seconds > 0:
+            return seconds
+    return DEFAULT_RATE_LIMITED_PAUSE_SECONDS
+
+
 def rate_limited_get_v3(benchling_service: BenchlingService, url: str) -> Any:
-    """GET a v3 endpoint, paced by the tenant's rate limiter. On a 429, wait for the next token rather than backing off exponentially."""
+    """GET a v3 endpoint, paced by the tenant's rate limiter. On a 429, pause the tenant's limiter for as long as Benchling asks, then retry."""
     limiter = get_rate_limiter(benchling_service)
     api = ApiService(benchling_service.api.client, _RETRY_SERVER_ERRORS_ONLY)
     for attempt in range(MAX_RATE_LIMITED_ATTEMPTS):
@@ -198,7 +214,7 @@ def rate_limited_get_v3(benchling_service: BenchlingService, url: str) -> Any:
                 or attempt == MAX_RATE_LIMITED_ATTEMPTS - 1
             ):
                 raise
-            limiter.on_rate_limited()
+            limiter.on_rate_limited(get_rate_limited_pause_seconds(e))
 
 
 def list_all_items_v3(
